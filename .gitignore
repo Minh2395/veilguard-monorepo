@@ -1,0 +1,47 @@
+﻿# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build
+dist/
+.output/
+.wxt/
+build/
+coverage/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# ML models and caches
+.cache/
+.huggingface/
+models/
+*.onnx_data
+
+# IDE
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Temporary
+*.tmp
+*.bak

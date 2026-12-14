@@ -1,0 +1,14 @@
+﻿{
+  "name": "veilguard-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.11.2",
+  "description": "VeilGuard - Local-First AI Privacy Firewall",
+  "scripts": {
+    "dev:extension": "pnpm --filter @veilguard/extension dev",
+    "build:extension": "pnpm --filter @veilguard/extension build",
+    "zip:extension": "pnpm --filter @veilguard/extension zip",
+    "dev:playground": "pnpm --filter @veilguard/playground dev",
+    "build:playground": "pnpm --filter @veilguard/playground build"
+  }
+}
