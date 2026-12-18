@@ -134,16 +134,16 @@ describe("Regex Scanner", () => {
     expect(scanAndSanitize("eyJaaaaaa.eyJbbbbbb").detections).toHaveLength(0);
   });
 
-  it("does not include sentence punctuation in database URI tokens", () => {
-    const result = scanAndSanitize(
-      "Connect using postgresql://demo:password@localhost:5432/demo.",
-    );
+  it("redacts trailing punctuation together with database URI", () => {
+    const input = "Connect to postgresql://demo:password@localhost:5432/demo.";
+
+    const result = scanAndSanitize(input);
 
     expect(result.detections[0]?.value).toBe(
-      "postgresql://demo:password@localhost:5432/demo",
+      "postgresql://demo:password@localhost:5432/demo.",
     );
 
-    expect(result.sanitizedText).toBe("Connect using [TOKEN_1].");
+    expect(result.sanitizedText).toBe("Connect to [TOKEN_1]");
   });
 
   it("preserves punctuation after JWT replacement", () => {
@@ -185,5 +185,129 @@ describe("Regex Scanner", () => {
     expect(first.detections.map((item) => item.type)).toEqual(
       second.detections.map((item) => item.type),
     );
+  });
+
+  describe("Layer 1 Security Regression", () => {
+    it("rejects IPv4 octets with leading zeros", () => {
+      expect(scanAndSanitize("Server 192.168.001.010").detections).toHaveLength(
+        0,
+      );
+    });
+
+    it("rejects IPv4 octets greater than 255", () => {
+      expect(scanAndSanitize("Server 192.168.1.256").detections).toHaveLength(
+        0,
+      );
+    });
+
+    it("detects Google API key format", () => {
+      const result = scanAndSanitize(`AIza${"A".repeat(35)}`);
+
+      expect(result.detections[0]?.type).toBe("API_KEY");
+    });
+
+    it("detects Stripe restricted API key format", () => {
+      const result = scanAndSanitize(`rk_live_${"A".repeat(24)}`);
+
+      expect(result.detections[0]?.type).toBe("API_KEY");
+    });
+
+    it("detects Twilio API key format", () => {
+      const result = scanAndSanitize(`SK${"a".repeat(32)}`);
+
+      expect(result.detections[0]?.type).toBe("API_KEY");
+    });
+
+    it("detects SendGrid API key format", () => {
+      const result = scanAndSanitize(`SG.${"A".repeat(22)}.${"B".repeat(22)}`);
+
+      expect(result.detections[0]?.type).toBe("API_KEY");
+    });
+
+    it("does not detect malformed JWT header JSON", () => {
+      const result = scanAndSanitize(
+        "eyJub3QtanNvbg.eyJzdWIiOiIxMjMifQ.signature123456",
+      );
+
+      expect(result.detections).toHaveLength(0);
+    });
+
+    it("does not detect malformed JWT payload JSON", () => {
+      const result = scanAndSanitize(
+        "eyJhbGciOiJIUzI1NiJ9.bm90LWpzb24.signature123456",
+      );
+
+      expect(result.detections).toHaveLength(0);
+    });
+
+    it("does not detect JWT with invalid Base64URL segment", () => {
+      const result = scanAndSanitize(
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abcde",
+      );
+
+      expect(result.detections).toHaveLength(0);
+    });
+
+    it("does not detect JWT without an algorithm", () => {
+      const result = scanAndSanitize(
+        "eyJ0eXAiOiJKV1QifQ.eyJzdWIiOiIxMjMifQ.signature123456",
+      );
+
+      expect(result.detections).toHaveLength(0);
+    });
+
+    it("detects a valid JWT with JSON header and payload", () => {
+      const result = scanAndSanitize(
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature123456",
+      );
+
+      expect(result.detections[0]?.type).toBe("JWT");
+    });
+
+    it("preserves valid punctuation inside database URI credentials", () => {
+      const uri = "postgresql://demo:p@ss!word@localhost:5432/demo";
+
+      const result = scanAndSanitize(uri);
+
+      expect(result.detections[0]?.value).toBe(uri);
+    });
+
+    it("redacts trailing punctuation after a database URI", () => {
+      const input = "Connect postgres://user:secret@localhost:5432/app.";
+
+      const result = scanAndSanitize(input);
+
+      expect(result.detections[0]?.value).toBe(
+        "postgres://user:secret@localhost:5432/app.",
+      );
+
+      expect(result.sanitizedText).toBe("Connect [TOKEN_1]");
+    });
+
+    it("preserves source offsets for prefixed API keys", () => {
+      const input = `Key: rk_live_${"A".repeat(24)}`;
+
+      const result = scanAndSanitize(input);
+      const detection = result.detections[0]!;
+
+      expect(input.slice(detection.start, detection.end)).toBe(detection.value);
+    });
+
+    it("rejects excessive scanner candidates", () => {
+      const input = Array.from(
+        { length: 10_001 },
+        (_, index) => `user${index}@example.com`,
+      ).join(" ");
+
+      expect(() => scanAndSanitize(input)).toThrow(
+        "Scanner candidate limit exceeded.",
+      );
+    });
+
+    it("does not modify ordinary text with repeated punctuation", () => {
+      const input = "Hello!!! Are you there???";
+
+      expect(scanAndSanitize(input).sanitizedText).toBe(input);
+    });
   });
 });

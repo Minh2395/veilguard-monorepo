@@ -1,4 +1,5 @@
 import { connectVeilGuard } from "../frontend/content/runtime-client";
+import { initializeOutboundInterceptor } from "../frontend/content/interceptor";
 
 export default defineContentScript({
   matches: ["https://chatgpt.com/*", "https://claude.ai/*"],
@@ -10,12 +11,28 @@ export default defineContentScript({
       `[VeilGuard] Content script initialized on ${location.hostname}`,
     );
 
-    void connectVeilGuard().then((connected) => {
-      if (connected) {
-        console.info("[VeilGuard] Background handshake successful.");
-      } else {
-        console.error("[VeilGuard] Background handshake failed.");
-      }
-    });
+    // Install protection BEFORE the background handshake.
+    // If the background is unavailable, the interceptor still
+    // blocks outbound submissions when sanitization cannot run.
+    const disposeInterceptor = initializeOutboundInterceptor();
+
+    void connectVeilGuard()
+      .then((connected) => {
+        if (connected) {
+          console.info("[VeilGuard] Background handshake successful.");
+        } else {
+          console.error(
+            "[VeilGuard] Background handshake failed. Outbound protection remains fail-closed.",
+          );
+        }
+      })
+      .catch(() => {
+        console.error(
+          "[VeilGuard] Background connection failed. Outbound protection remains fail-closed.",
+        );
+      });
+
+    // Keep the disposer available for future lifecycle integration.
+    return disposeInterceptor;
   },
 });
