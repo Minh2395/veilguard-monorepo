@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same ref cancels the run that is still in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    name: Extension (typecheck, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The pnpm version comes from "packageManager" in the root package.json.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      # wxt >= 0.21 requires Node 22 or newer.
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Generates extension/.wxt (tsconfig and auto-imported globals such as
+      # defineBackground). Typecheck and tests fail without it.
+      - name: Generate WXT types
+        run: pnpm --filter @veilguard/extension exec wxt prepare
+
+      - name: Typecheck
+        run: pnpm --filter @veilguard/extension typecheck
+
+      - name: Test
+        run: pnpm --filter @veilguard/extension test
+
+      - name: Build
+        run: pnpm build:extension
+
+      - name: Package
+        run: pnpm zip:extension
+
+      # upload-artifact skips anything under a hidden directory such as
+      # extension/.output, so copy the zip to a normal folder first.
+      - name: Collect package
+        run: |
+          ls -la extension/.output
+          mkdir -p dist-zip
+          cp extension/.output/*.zip dist-zip/
+
+      - name: Upload extension package
+        uses: actions/upload-artifact@v7
+        with:
+          name: veilguard-extension-chrome
+          path: dist-zip/*.zip
+          if-no-files-found: error
+          retention-days: 14
