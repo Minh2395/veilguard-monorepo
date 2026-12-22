@@ -55,10 +55,18 @@ jobs:
       - name: Package
         run: pnpm zip:extension
 
+      # upload-artifact skips anything under a hidden directory such as
+      # extension/.output, so copy the zip to a normal folder first.
+      - name: Collect package
+        run: |
+          ls -la extension/.output
+          mkdir -p dist-zip
+          cp extension/.output/*.zip dist-zip/
+
       - name: Upload extension package
         uses: actions/upload-artifact@v7
         with:
           name: veilguard-extension-chrome
-          path: extension/.output/*.zip
+          path: dist-zip/*.zip
           if-no-files-found: error
           retention-days: 14
