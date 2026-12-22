@@ -91,24 +91,6 @@ export default defineBackground(() => {
     });
   });
 
-  /**
-   * Navigation cleanup.
-   *
-   * The cleanup is serialized with the new document's VG_HELLO.
-   * Therefore, an earlier navigation cleanup cannot delete a
-   * session created by a later handshake.
-   */
-  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-    if (typeof changeInfo.url !== "string") return;
-
-    void enqueueTabOperation(tabId, async () => {
-      await storageReady;
-      await messageHandler.clearTabSession(tabId);
-    }).catch(() => {
-      console.error("[VeilGuard] Navigation session cleanup failed.");
-    });
-  });
-
   chrome.runtime.onMessage.addListener(
     (
       rawMessage: unknown,

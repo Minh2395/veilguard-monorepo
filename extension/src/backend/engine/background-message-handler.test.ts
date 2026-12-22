@@ -384,7 +384,7 @@ describe("Background Message Handler", () => {
       expect(response.payload.code).toBe("UNAUTHORIZED_SENDER");
     });
 
-    it("replaces an existing session on a new handshake", async () => {
+    it("keeps the tab mappings across a new handshake", async () => {
       const { handler, memoryVault } = createSetup();
       const sender = createSender();
 
@@ -406,7 +406,7 @@ describe("Background Message Handler", () => {
       expect(restored).toEqual({
         type: "VG_REHYDRATE_RESULT",
         payload: {
-          text: "[TOKEN_1]",
+          text: "alice@example.com",
         },
       });
     });

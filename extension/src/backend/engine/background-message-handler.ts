@@ -193,11 +193,13 @@ export function createBackgroundMessageHandler(
       }
 
       try {
-        // A fresh handshake invalidates the previous tab session.
-        await clearTabSession(tabId);
+        // Keep this tab's mappings across reloads so tokens already in the
+        // chat can still be restored. A different site gets a new session.
+        const existing = await memoryVault.getSessionInfo(tabId);
 
-        // Site context is persisted with the session in storage.session.
-        await memoryVault.createSession(tabId, site);
+        if (existing?.context !== site) {
+          await memoryVault.createSession(tabId, site);
+        }
 
         return {
           type: "VG_HELLO_ACK",
