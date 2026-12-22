@@ -2,8 +2,15 @@ import { sendVeilGuardMessage } from "./runtime-client";
 
 // Only the user's own message bubbles. Verify these against the live DOM.
 export const USER_MESSAGE_SELECTORS = {
-  chatgpt: '[data-message-author-role="user"]',
-  claude: '[data-testid="user-message"]',
+  chatgpt: [
+    '[data-message-author-role="user"]', // older layout
+    'div.whitespace-pre-wrap[dir="auto"]', // user bubble
+    "[data-d-stream-run]", // text runs of the assistant's reply
+  ].join(","),
+  claude: [
+    '[data-testid="user-message"]',
+    '[data-testid="assistant-message"]',
+  ].join(","),
 } as const;
 
 const TOKEN = /\[TOKEN_[1-9]\d*\]/;
@@ -41,6 +48,7 @@ export function initializeRehydrator(
     rendered.set(host, source);
 
     const restored = await rehydrate(source).catch(() => null);
+    console.info("[VG] paint", host.tagName, source, "->", restored);
 
     if ((host.textContent ?? "") !== source) return; // stale response
     if (restored === null) {
@@ -52,7 +60,8 @@ export function initializeRehydrator(
       if (restored === null || restored === source) return;
       try {
         root = host.attachShadow({ mode: "closed" });
-      } catch {
+      } catch (e) {
+        console.error("[VG] attachShadow failed", e);
         return;
       }
       roots.set(host, root);
@@ -63,6 +72,9 @@ export function initializeRehydrator(
 
   function scan(): void {
     for (const message of document.querySelectorAll(selector)) {
+      // Never touch the composer or anything the user is typing into.
+      if (message.closest('[contenteditable="true"],form,textarea')) continue;
+
       for (const host of [message, ...message.querySelectorAll(HOSTS)]) {
         if (!host.matches(HOSTS)) continue;
         // Only the element that directly holds text, so layout stays intact.
@@ -77,6 +89,12 @@ export function initializeRehydrator(
       }
     }
   }
+
+  console.info(
+    "[VG] rehydrator started:",
+    selector,
+    document.querySelectorAll(selector).length,
+  );
 
   const observer = new MutationObserver(scan);
   observer.observe(document.documentElement, {

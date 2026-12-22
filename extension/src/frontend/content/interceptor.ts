@@ -115,6 +115,11 @@ export async function sanitizeAndReplay(
 
   state.inFlight.add(editor);
 
+  const previousColor = editor.style.color;
+  const revealEditor = (): void => {
+    editor.style.color = previousColor;
+  };
+
   console.info("[VeilGuard] Outbound interception started.", {
     site: adapter.site,
     textLength: originalText.length,
@@ -154,12 +159,29 @@ export async function sanitizeAndReplay(
       throw new Error("Editor changed during sanitization.");
     }
 
-    if (
-      sanitizedText !== originalText &&
-      (!adapter.writeText(editor, sanitizedText) ||
-        !(await adapter.waitForEditorSync(editor, sanitizedText)))
-    ) {
-      throw new Error("Editor update or host synchronization failed.");
+    if (sanitizedText !== originalText) editor.style.color = "transparent";
+
+    if (sanitizedText !== originalText) {
+      const wrote = adapter.writeText(editor, sanitizedText);
+      console.info(
+        "[VG] write:",
+        wrote,
+        JSON.stringify(adapter.readText(editor)),
+      );
+
+      const synced =
+        wrote && (await adapter.waitForEditorSync(editor, sanitizedText));
+      console.info(
+        "[VG] sync:",
+        synced,
+        JSON.stringify(adapter.readText(editor)),
+        JSON.stringify(editor.textContent),
+        editor.innerHTML.slice(0, 400),
+      );
+
+      if (!wrote || !synced) {
+        throw new Error("Editor update or host synchronization failed.");
+      }
     }
 
     if (
@@ -215,6 +237,7 @@ export async function sanitizeAndReplay(
     console.error("[VeilGuard] Prompt blocked: sanitization did not complete.");
   } finally {
     state.inFlight.delete(editor);
+    window.setTimeout(revealEditor, 400);
   }
 }
 

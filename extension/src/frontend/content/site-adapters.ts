@@ -41,8 +41,13 @@ function writeProseMirrorText(editor: HTMLElement, text: string): boolean {
         data: text,
       });
 
-      if (!editor.dispatchEvent(beforeInput) || beforeInput.defaultPrevented) {
-        return false;
+      const accepted = editor.dispatchEvent(beforeInput);
+
+      // A canceled beforeinput means the editor handled the insertion itself
+      // (Claude's editor does, and applies it asynchronously). Do not insert
+      // a second time; waitForEditorSync() verifies the result.
+      if (!accepted || beforeInput.defaultPrevented) {
+        return true;
       }
     }
 
@@ -68,7 +73,10 @@ function writeProseMirrorText(editor: HTMLElement, text: string): boolean {
 }
 
 function normalizeText(text: string): string {
-  return text.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").trim();
+  return text
+    .replace(/\r\n?/g, "\n")
+    .replace(/\u00a0/g, " ")
+    .trim();
 }
 
 function verifyVisibleAndContentText(
@@ -89,8 +97,7 @@ function verifyVisibleAndContentText(
 
   if (textContent.length === 0) return innerText.length === 0;
 
-  const flatten = (value: string): string =>
-    value.replace(/[\s\u200b]/gu, "");
+  const flatten = (value: string): string => value.replace(/[\s\u200b]/gu, "");
 
   return flatten(textContent) === flatten(normalizedExpected);
 }
@@ -135,7 +142,10 @@ function createAdapter(config: {
     readText(editor) {
       if (typeof editor.innerText === "string") {
         const innerText = normalizeText(editor.innerText);
-        if (innerText.length > 0 || normalizeText(editor.textContent ?? "").length === 0) {
+        if (
+          innerText.length > 0 ||
+          normalizeText(editor.textContent ?? "").length === 0
+        ) {
           return innerText;
         }
       }
@@ -150,20 +160,28 @@ function createAdapter(config: {
     writeText(editor, text) {
       if (this.readText(editor) === text) return true;
 
-      const written = writeProseMirrorText(editor, text);
-
-      return written && this.verifyText(editor, text);
+      // Verification is done by waitForEditorSync(), because some editors
+      // apply the update asynchronously.
+      return writeProseMirrorText(editor, text);
     },
 
     async waitForEditorSync(editor, text) {
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      const deadline = Date.now() + 1000;
 
-      if (!editor.isConnected) return false;
+      do {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 25));
 
-      return (
-        this.readText(editor) === normalizeText(text) &&
-        this.verifyText(editor, text)
-      );
+        if (!editor.isConnected) return false;
+
+        if (
+          this.readText(editor) === normalizeText(text) &&
+          this.verifyText(editor, text)
+        ) {
+          return true;
+        }
+      } while (Date.now() < deadline);
+
+      return false;
     },
   };
 }
