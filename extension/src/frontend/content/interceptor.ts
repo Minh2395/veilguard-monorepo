@@ -161,27 +161,12 @@ export async function sanitizeAndReplay(
 
     if (sanitizedText !== originalText) editor.style.color = "transparent";
 
-    if (sanitizedText !== originalText) {
-      const wrote = adapter.writeText(editor, sanitizedText);
-      console.info(
-        "[VG] write:",
-        wrote,
-        JSON.stringify(adapter.readText(editor)),
-      );
-
-      const synced =
-        wrote && (await adapter.waitForEditorSync(editor, sanitizedText));
-      console.info(
-        "[VG] sync:",
-        synced,
-        JSON.stringify(adapter.readText(editor)),
-        JSON.stringify(editor.textContent),
-        editor.innerHTML.slice(0, 400),
-      );
-
-      if (!wrote || !synced) {
-        throw new Error("Editor update or host synchronization failed.");
-      }
+    if (
+      sanitizedText !== originalText &&
+      (!adapter.writeText(editor, sanitizedText) ||
+        !(await adapter.waitForEditorSync(editor, sanitizedText)))
+    ) {
+      throw new Error("Editor update or host synchronization failed.");
     }
 
     if (

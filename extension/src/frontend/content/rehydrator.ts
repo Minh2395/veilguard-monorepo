@@ -48,7 +48,6 @@ export function initializeRehydrator(
     rendered.set(host, source);
 
     const restored = await rehydrate(source).catch(() => null);
-    console.info("[VG] paint", host.tagName, source, "->", restored);
 
     if ((host.textContent ?? "") !== source) return; // stale response
     if (restored === null) {
@@ -89,12 +88,6 @@ export function initializeRehydrator(
       }
     }
   }
-
-  console.info(
-    "[VG] rehydrator started:",
-    selector,
-    document.querySelectorAll(selector).length,
-  );
 
   const observer = new MutationObserver(scan);
   observer.observe(document.documentElement, {

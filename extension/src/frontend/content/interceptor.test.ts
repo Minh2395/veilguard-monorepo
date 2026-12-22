@@ -36,20 +36,23 @@ function sanitizeResult(
 function createEditor(text: string, connected = true): HTMLElement {
   const editor = {
     isConnected: connected,
+    style: { color: "" },
   } as unknown as HTMLElement;
 
   return editor;
 }
 
-function createAdapter(options: {
-  text?: string;
-  writeSucceeds?: boolean;
-  verifySucceeds?: boolean;
-  syncSucceeds?: boolean;
-  disconnectedAfterWrite?: boolean;
-  buttonDisabled?: boolean;
-  editor?: HTMLElement;
-} = {}) {
+function createAdapter(
+  options: {
+    text?: string;
+    writeSucceeds?: boolean;
+    verifySucceeds?: boolean;
+    syncSucceeds?: boolean;
+    disconnectedAfterWrite?: boolean;
+    buttonDisabled?: boolean;
+    editor?: HTMLElement;
+  } = {},
+) {
   let text = options.text ?? "";
   const editor = options.editor ?? createEditor(text);
   const button = {
@@ -115,7 +118,9 @@ describe("Outbound interceptor", () => {
   });
 
   it("sanitizes an email and replays the sanitized text", async () => {
-    const mock = createAdapter({ text: "My email is veilguard.test@gmail.com." });
+    const mock = createAdapter({
+      text: "My email is veilguard.test@gmail.com.",
+    });
     mockedSend.mockResolvedValueOnce(
       sanitizeResult(
         "My email is veilguard.test@gmail.com.",
@@ -142,14 +147,10 @@ describe("Outbound interceptor", () => {
 
   it("accepts successful responses with multiple PII detections", () => {
     const original = "alice@example.com 192.168.1.10";
-    const response = sanitizeResult(
-      original,
-      "[TOKEN_1] [TOKEN_2]",
-      [
-        { type: "EMAIL", start: 0, end: 17, token: "[TOKEN_1]" },
-        { type: "IP_ADDRESS", start: 18, end: 30, token: "[TOKEN_2]" },
-      ],
-    );
+    const response = sanitizeResult(original, "[TOKEN_1] [TOKEN_2]", [
+      { type: "EMAIL", start: 0, end: 17, token: "[TOKEN_1]" },
+      { type: "IP_ADDRESS", start: 18, end: 30, token: "[TOKEN_2]" },
+    ]);
 
     expect(isValidSanitizeResponse(response, original)).toBe(true);
   });
@@ -233,9 +234,10 @@ describe("Outbound interceptor", () => {
     let resolveResponse!: (response: RuntimeResponse) => void;
     const mock = createAdapter({ text: "alice@example.com" });
     mockedSend.mockImplementationOnce(
-      () => new Promise((resolve) => {
-        resolveResponse = resolve;
-      }),
+      () =>
+        new Promise((resolve) => {
+          resolveResponse = resolve;
+        }),
     );
 
     const operation = sanitizeAndReplay(createState(mock.adapter), mock.editor);
@@ -254,9 +256,10 @@ describe("Outbound interceptor", () => {
     let resolveResponse!: (response: RuntimeResponse) => void;
     const mock = createAdapter({ text: "alice@example.com" });
     mockedSend.mockImplementation(
-      () => new Promise((resolve) => {
-        resolveResponse = resolve;
-      }),
+      () =>
+        new Promise((resolve) => {
+          resolveResponse = resolve;
+        }),
     );
     const state = createState(mock.adapter);
 
