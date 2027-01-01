@@ -9,7 +9,7 @@ import { getSiteAdapter } from "../frontend/content/site-adapters";
 export default defineContentScript({
   matches: ["https://chatgpt.com/*", "https://claude.ai/*"],
 
-  runAt: "document_idle",
+  runAt: "document_start",
 
   main() {
     console.info(
@@ -21,19 +21,14 @@ export default defineContentScript({
     // blocks outbound submissions when sanitization cannot run.
     const disposeInterceptor = initializeOutboundInterceptor();
 
-    let disposeRehydrator = (): void => undefined;
+    const adapter = getSiteAdapter();
+    const disposeRehydrator = adapter
+      ? initializeRehydrator(USER_MESSAGE_SELECTORS[adapter.site])
+      : (): void => undefined;
 
     void connectVeilGuard()
       .then((connected) => {
         if (connected) {
-          const adapter = getSiteAdapter();
-
-          if (adapter) {
-            disposeRehydrator = initializeRehydrator(
-              USER_MESSAGE_SELECTORS[adapter.site],
-            );
-          }
-
           console.info("[VeilGuard] Background handshake successful.");
         } else {
           console.error(

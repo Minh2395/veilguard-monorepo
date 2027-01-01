@@ -51,10 +51,67 @@ describe("Regex Scanner", () => {
     expect(result.detections[0]!.type).toBe("IP_ADDRESS");
   });
 
+  it.each([
+    ["period", "192.168.1.10.", "[TOKEN_1]."],
+    ["comma", "192.168.1.10,", "[TOKEN_1],"],
+    ["parentheses", "(192.168.1.10)", "([TOKEN_1])"],
+    ["square brackets", "[192.168.1.10]", "[[TOKEN_1]]"],
+    ["label and period", "IP: 192.168.1.10.", "IP: [TOKEN_1]."],
+    [
+      "sentence context",
+      "Address is 192.168.1.10, please check.",
+      "Address is [TOKEN_1], please check.",
+    ],
+    ["newline", "192.168.1.10\nnext line", "[TOKEN_1]\nnext line"],
+  ])("detects IPv4 with %s and preserves surrounding text", (_label, input, expected) => {
+    const result = scanAndSanitize(input);
+
+    expect(result.detections).toHaveLength(1);
+    expect(result.detections[0]).toMatchObject({
+      type: "IP_ADDRESS",
+      value: "192.168.1.10",
+    });
+    expect(result.sanitizedText).toBe(expected);
+  });
+
+  it("detects multiple IPv4 addresses without consuming line breaks", () => {
+    const input = "192.168.1.10.\n10.0.0.1,\n";
+    const result = scanAndSanitize(input);
+
+    expect(result.detections.map(({ value }) => value)).toEqual([
+      "192.168.1.10",
+      "10.0.0.1",
+    ]);
+    expect(result.sanitizedText).toBe("[TOKEN_1].\n[TOKEN_2],\n");
+  });
+
+  it("rejects IPv4-like versions and partial numeric matches", () => {
+    for (const input of [
+      "v1.2.3.4",
+      "1192.168.1.10",
+      "192.168.1.1000",
+      "192.168.1.10.11",
+    ]) {
+      expect(scanAndSanitize(input).detections).toHaveLength(0);
+    }
+  });
+
   it("rejects invalid IPv4 octets", () => {
-    const result = scanAndSanitize("Server: 999.168.1.10");
+    const result = scanAndSanitize(
+      "Server: 256.168.1.10 and 999.168.1.10",
+    );
 
     expect(result.detections).toHaveLength(0);
+  });
+
+  it("reuses a scanner token for repeated identical IPv4 values", () => {
+    const result = scanAndSanitize("192.168.1.10 and 192.168.1.10.");
+
+    expect(result.detections.map(({ value }) => value)).toEqual([
+      "192.168.1.10",
+      "192.168.1.10",
+    ]);
+    expect(result.sanitizedText).toBe("[TOKEN_1] and [TOKEN_2].");
   });
 
   it("detects valid credit card checksums", () => {

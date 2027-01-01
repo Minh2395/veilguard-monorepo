@@ -42,7 +42,7 @@ export function isValidSanitizeResponse(
   let previousEnd = 0;
   let expectedText = "";
 
-  const usedTokens = new Set<string>();
+  const tokenSecrets = new Map<string, string>();
 
   for (const detection of response.payload.detections) {
     if (
@@ -55,14 +55,20 @@ export function isValidSanitizeResponse(
       detection.end > originalText.length ||
       typeof detection.token !== "string" ||
       !TOKEN_PATTERN.test(detection.token) ||
-      usedTokens.has(detection.token) ||
       originalText.includes(detection.token) ||
       !ALLOWED_TYPES.has(detection.type)
     ) {
       return false;
     }
 
-    usedTokens.add(detection.token);
+    const detectedSecret = originalText.slice(detection.start, detection.end);
+    const existingSecret = tokenSecrets.get(detection.token);
+
+    if (existingSecret !== undefined && existingSecret !== detectedSecret) {
+      return false;
+    }
+
+    tokenSecrets.set(detection.token, detectedSecret);
 
     expectedText +=
       originalText.slice(previousEnd, detection.start) + detection.token;
@@ -100,6 +106,17 @@ function stopOriginalEvent(event: Event): void {
   event.stopImmediatePropagation();
 }
 
+function hasPromptText(
+  adapter: SiteAdapter,
+  editor: HTMLElement,
+): boolean | null {
+  try {
+    return adapter.readText(editor).trim().length > 0;
+  } catch {
+    return null;
+  }
+}
+
 export async function sanitizeAndReplay(
   state: InterceptorState,
   editor: HTMLElement,
@@ -109,7 +126,14 @@ export async function sanitizeAndReplay(
   }
 
   const adapter = state.adapter;
-  const originalText = adapter.readText(editor);
+  let originalText: string;
+
+  try {
+    originalText = adapter.readText(editor);
+  } catch {
+    console.error("[VeilGuard] Outbound interception failed.");
+    return;
+  }
 
   if (!originalText.trim()) return;
 
@@ -201,22 +225,21 @@ export async function sanitizeAndReplay(
     } finally {
       state.replaying = false;
     }
-  } catch (error: unknown) {
-    console.error(
-      "[VeilGuard] Outbound interception failed:",
-      error instanceof Error
-        ? { name: error.name, message: error.message }
-        : String(error),
-    );
+  } catch {
+    console.error("[VeilGuard] Outbound interception failed.");
 
-    if (editor.isConnected && adapter.readText(editor) !== originalText) {
-      const restored = adapter.writeText(editor, originalText);
+    try {
+      if (editor.isConnected && adapter.readText(editor) !== originalText) {
+        const restored = adapter.writeText(editor, originalText);
 
-      if (!restored) {
-        console.error(
-          "[VeilGuard] Editor restoration failed. Manual review required.",
-        );
+        if (!restored) {
+          console.error(
+            "[VeilGuard] Editor restoration failed. Manual review required.",
+          );
+        }
       }
+    } catch {
+      console.error("[VeilGuard] Editor restoration check failed.");
     }
 
     console.error("[VeilGuard] Prompt blocked: sanitization did not complete.");
@@ -254,9 +277,6 @@ export function initializeOutboundInterceptor(): () => void {
       state.replaying ||
       event.key !== "Enter" ||
       event.shiftKey ||
-      event.ctrlKey ||
-      event.altKey ||
-      event.metaKey ||
       event.isComposing
     ) {
       return;
@@ -266,7 +286,16 @@ export function initializeOutboundInterceptor(): () => void {
 
     if (!editor) return;
 
+    const hasText = hasPromptText(adapter, editor);
+
+    if (hasText === false) return;
+
     stopOriginalEvent(event);
+
+    if (hasText === null) {
+      console.error("[VeilGuard] Outbound interception failed.");
+      return;
+    }
 
     void sanitizeAndReplay(state, editor);
   }
@@ -296,7 +325,16 @@ export function initializeOutboundInterceptor(): () => void {
       return;
     }
 
+    const hasText = hasPromptText(adapter, editor);
+
+    if (hasText === false) return;
+
     stopOriginalEvent(event);
+
+    if (hasText === null) {
+      console.error("[VeilGuard] Outbound interception failed.");
+      return;
+    }
 
     void sanitizeAndReplay(state, editor);
   }
@@ -315,7 +353,16 @@ export function initializeOutboundInterceptor(): () => void {
       return;
     }
 
+    const hasText = hasPromptText(adapter, editor);
+
+    if (hasText === false) return;
+
     stopOriginalEvent(event);
+
+    if (hasText === null) {
+      console.error("[VeilGuard] Outbound interception failed.");
+      return;
+    }
 
     void sanitizeAndReplay(state, editor);
   }

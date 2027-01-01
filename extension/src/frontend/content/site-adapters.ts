@@ -21,6 +21,8 @@ function writeProseMirrorText(editor: HTMLElement, text: string): boolean {
       return false;
     }
 
+    text = normalizeText(text);
+
     editor.focus();
 
     const selection = window.getSelection();
@@ -33,6 +35,7 @@ function writeProseMirrorText(editor: HTMLElement, text: string): boolean {
     selection.addRange(range);
 
     if (typeof InputEvent !== "undefined") {
+      const textBeforeInput = readLogicalText(editor);
       const beforeInput = new InputEvent("beforeinput", {
         bubbles: true,
         cancelable: true,
@@ -49,21 +52,27 @@ function writeProseMirrorText(editor: HTMLElement, text: string): boolean {
       if (!accepted || beforeInput.defaultPrevented) {
         return true;
       }
+
+      if (readLogicalText(editor) !== textBeforeInput) {
+        return true;
+      }
     }
 
-    const inserted = document.execCommand("insertText", false, text);
+    const lines = text.split("\n");
 
-    if (!inserted) return false;
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]!;
 
-    if (typeof InputEvent !== "undefined") {
-      editor.dispatchEvent(
-        new InputEvent("input", {
-          bubbles: true,
-          composed: true,
-          inputType: "insertText",
-          data: text,
-        }),
-      );
+      if (line.length > 0 && !document.execCommand("insertText", false, line)) {
+        return false;
+      }
+
+      if (
+        index < lines.length - 1 &&
+        !document.execCommand("insertParagraph", false)
+      ) {
+        return false;
+      }
     }
 
     return verifyVisibleAndContentText(editor, text);
@@ -73,10 +82,81 @@ function writeProseMirrorText(editor: HTMLElement, text: string): boolean {
 }
 
 function normalizeText(text: string): string {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .replace(/\u00a0/g, " ")
-    .trim();
+  return text.replace(/\r\n?/g, "\n");
+}
+
+const BLOCK_ELEMENTS = new Set([
+  "ADDRESS",
+  "ARTICLE",
+  "BLOCKQUOTE",
+  "DIV",
+  "LI",
+  "OL",
+  "P",
+  "PRE",
+  "SECTION",
+  "UL",
+]);
+
+function serializeEditorNodes(nodes: NodeListOf<ChildNode> | ChildNode[]): string {
+  let text = "";
+  let hasPreviousNode = false;
+  let previousWasBlock = false;
+
+  for (const node of nodes) {
+    if (node.nodeType === 3) {
+      const value = normalizeText(node.textContent ?? "");
+
+      if (value.length > 0) {
+        if (previousWasBlock) text += "\n";
+        text += value;
+        hasPreviousNode = true;
+        previousWasBlock = false;
+      }
+
+      continue;
+    }
+
+    if (node.nodeType !== 1) continue;
+
+    const element = node as Element;
+
+    if (element.tagName === "BR") {
+      if (!element.classList.contains("ProseMirror-trailingBreak")) {
+        text += "\n";
+        hasPreviousNode = true;
+        previousWasBlock = false;
+      }
+      continue;
+    }
+
+    if (BLOCK_ELEMENTS.has(element.tagName)) {
+      if (hasPreviousNode) text += "\n";
+      text += serializeEditorNodes(element.childNodes);
+      hasPreviousNode = true;
+      previousWasBlock = true;
+      continue;
+    }
+
+    const inlineText = serializeEditorNodes(element.childNodes);
+
+    if (inlineText.length > 0) {
+      if (previousWasBlock) text += "\n";
+      text += inlineText;
+      hasPreviousNode = true;
+      previousWasBlock = false;
+    }
+  }
+
+  return text;
+}
+
+function readLogicalText(editor: HTMLElement): string {
+  const nodes = (editor as { childNodes?: NodeListOf<ChildNode> }).childNodes;
+
+  if (nodes) return normalizeText(serializeEditorNodes(nodes));
+
+  return normalizeText(editor.innerText ?? editor.textContent ?? "");
 }
 
 function verifyVisibleAndContentText(
@@ -86,20 +166,7 @@ function verifyVisibleAndContentText(
   if (!editor.isConnected) return false;
 
   const normalizedExpected = normalizeText(expectedText);
-  const innerText =
-    typeof editor.innerText === "string" ? normalizeText(editor.innerText) : "";
-  const textContent =
-    typeof editor.textContent === "string"
-      ? normalizeText(editor.textContent)
-      : "";
-
-  if (innerText !== normalizedExpected) return false;
-
-  if (textContent.length === 0) return innerText.length === 0;
-
-  const flatten = (value: string): string => value.replace(/[\s\u200b]/gu, "");
-
-  return flatten(textContent) === flatten(normalizedExpected);
+  return readLogicalText(editor) === normalizedExpected;
 }
 
 function createAdapter(config: {
@@ -140,17 +207,7 @@ function createAdapter(config: {
     },
 
     readText(editor) {
-      if (typeof editor.innerText === "string") {
-        const innerText = normalizeText(editor.innerText);
-        if (
-          innerText.length > 0 ||
-          normalizeText(editor.textContent ?? "").length === 0
-        ) {
-          return innerText;
-        }
-      }
-
-      return normalizeText(editor.textContent ?? "");
+      return readLogicalText(editor);
     },
 
     verifyText(editor, text) {
@@ -158,11 +215,13 @@ function createAdapter(config: {
     },
 
     writeText(editor, text) {
-      if (this.readText(editor) === text) return true;
+      const logicalText = normalizeText(text);
+
+      if (this.readText(editor) === logicalText) return true;
 
       // Verification is done by waitForEditorSync(), because some editors
       // apply the update asynchronously.
-      return writeProseMirrorText(editor, text);
+      return writeProseMirrorText(editor, logicalText);
     },
 
     async waitForEditorSync(editor, text) {
@@ -188,14 +247,15 @@ function createAdapter(config: {
 
 export const CHATGPT_ADAPTER = createAdapter({
   site: "chatgpt",
-  editorSelector: '[contenteditable="true"][aria-label="Ask ChatGPT"]',
+  editorSelector:
+    '[contenteditable="true"][aria-label="Ask ChatGPT"], [contenteditable="true"].ProseMirror',
   sendButtonSelector: 'button[aria-label="Send"]',
 });
 
 export const CLAUDE_ADAPTER = createAdapter({
   site: "claude",
   editorSelector:
-    '[contenteditable="true"][aria-label="Write your prompt to Claude"]',
+    '[contenteditable="true"][aria-label="Write your prompt to Claude"], [contenteditable="true"].ProseMirror',
   sendButtonSelector: 'button[data-testid="chat-input-send"]',
 });
 

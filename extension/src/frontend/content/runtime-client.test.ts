@@ -135,6 +135,39 @@ describe("VeilGuard Runtime Client", () => {
     expect(handshake.type).toBe("VG_HELLO");
   });
 
+  it("reconnects before retrying rehydration when the observer starts early", async () => {
+    const restored: RuntimeResponse = {
+      type: "VG_REHYDRATE_RESULT",
+      payload: {
+        text: "alice@example.com",
+      },
+    };
+
+    mockSendMessage
+      .mockResolvedValueOnce(createError("SESSION_UNAVAILABLE"))
+      .mockResolvedValueOnce(createHelloAck("chatgpt"))
+      .mockResolvedValueOnce(restored);
+
+    const response = await sendVeilGuardMessage({
+      type: "VG_REHYDRATE_TEXT",
+      payload: { text: "[TOKEN_1]" },
+    });
+
+    expect(response).toEqual(restored);
+    expect(mockSendMessage).toHaveBeenCalledTimes(3);
+    expect(mockSendMessage.mock.calls[0]![0]).toMatchObject({
+      type: "VG_REHYDRATE_TEXT",
+      payload: { text: "[TOKEN_1]" },
+    });
+    expect(mockSendMessage.mock.calls[1]![0]).toMatchObject({
+      type: "VG_HELLO",
+    });
+    expect(mockSendMessage.mock.calls[2]![0]).toMatchObject({
+      type: "VG_REHYDRATE_TEXT",
+      payload: { text: "[TOKEN_1]" },
+    });
+  });
+
   it("does not retry when reconnect handshake fails", async () => {
     mockSendMessage
       .mockResolvedValueOnce(createError("SESSION_UNAVAILABLE"))
