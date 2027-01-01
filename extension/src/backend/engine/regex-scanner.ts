@@ -39,7 +39,7 @@ const MAX_CANDIDATES = 10_000;
 const PATTERNS = {
   email: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,
 
-  ipv4: /(?<![A-Za-z0-9_.])(?:\d{1,3}\.){3}\d{1,3}(?![A-Za-z0-9_.])/g,
+  ipv4: /(?<![A-Za-z0-9_.])(?:\d{1,3}\.){3}\d{1,3}(?![A-Za-z0-9_]|\.\d)/g,
 
   creditCard: /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g,
 

@@ -512,6 +512,42 @@ describe("Background Engine", () => {
       ).resolves.toBe(input);
     });
 
+    it.each(["\n", "\r\n"])(
+      "preserves multiline secret replacements and rehydration (%s)",
+      async (lineEnding) => {
+        const { engine, sessionId } = await createIntegrationSetup();
+        const input = [
+          "Email alice@example.com.",
+          "IP 192.168.1.10.",
+          "",
+          "Repeat alice@example.com.",
+        ].join(lineEnding);
+        const expected = [
+          "Email [TOKEN_1].",
+          "IP [TOKEN_2].",
+          "",
+          "Repeat [TOKEN_1].",
+        ].join(lineEnding);
+
+        const sanitized = await engine.sanitize(10, sessionId, input);
+
+        expect(sanitized.type).toBe("VG_SANITIZE_RESULT");
+        if (sanitized.type !== "VG_SANITIZE_RESULT") return;
+        expect(sanitized.payload.sanitizedText).toBe(expected);
+
+        const restored = await engine.rehydrate(
+          10,
+          sessionId,
+          sanitized.payload.sanitizedText,
+        );
+
+        expect(restored).toEqual({
+          type: "VG_REHYDRATE_RESULT",
+          payload: { text: input },
+        });
+      },
+    );
+
     it("does not rehydrate mappings from another tab", async () => {
       const { engine, sessionId, vault } = await createIntegrationSetup();
 

@@ -539,6 +539,98 @@ describe("Background Message Handler", () => {
       });
     });
 
+    it("isolates concurrent sends across same-site and different-site tabs", async () => {
+      const { handler } = createSetup();
+      const chatgptSender = createSender(10);
+      const secondChatgptSender = createSender(11);
+      const claudeSender = createSender(20, CLAUDE_URL);
+
+      await Promise.all([
+        handler.handle(hello(), chatgptSender),
+        handler.handle(hello(), secondChatgptSender),
+        handler.handle(hello(CLAUDE_URL, "claude"), claudeSender),
+      ]);
+
+      const [chatgptResult, secondChatgptResult, claudeResult] =
+        await Promise.all([
+        handler.handle(sanitize("alice@example.com"), chatgptSender),
+        handler.handle(sanitize("carol@example.com"), secondChatgptSender),
+        handler.handle(sanitize("bob@example.com"), claudeSender),
+      ]);
+
+      expect(chatgptResult.type).toBe("VG_SANITIZE_RESULT");
+      expect(secondChatgptResult.type).toBe("VG_SANITIZE_RESULT");
+      expect(claudeResult.type).toBe("VG_SANITIZE_RESULT");
+
+      if (
+        chatgptResult.type !== "VG_SANITIZE_RESULT" ||
+        secondChatgptResult.type !== "VG_SANITIZE_RESULT" ||
+        claudeResult.type !== "VG_SANITIZE_RESULT"
+      ) {
+        return;
+      }
+
+      expect(chatgptResult.payload.sanitizedText).toBe("[TOKEN_1]");
+      expect(secondChatgptResult.payload.sanitizedText).toBe("[TOKEN_1]");
+      expect(claudeResult.payload.sanitizedText).toBe("[TOKEN_1]");
+
+      const [chatgptRestored, secondChatgptRestored, claudeRestored] =
+        await Promise.all([
+        handler.handle(rehydrate("[TOKEN_1]"), chatgptSender),
+        handler.handle(rehydrate("[TOKEN_1]"), secondChatgptSender),
+        handler.handle(rehydrate("[TOKEN_1]"), claudeSender),
+      ]);
+
+      expect(chatgptRestored).toMatchObject({
+        type: "VG_REHYDRATE_RESULT",
+        payload: { text: "alice@example.com" },
+      });
+      expect(secondChatgptRestored).toMatchObject({
+        type: "VG_REHYDRATE_RESULT",
+        payload: { text: "carol@example.com" },
+      });
+      expect(claudeRestored).toMatchObject({
+        type: "VG_REHYDRATE_RESULT",
+        payload: { text: "bob@example.com" },
+      });
+
+      await handler.clearTabSession(10);
+
+      expect(
+        await handler.handle(rehydrate("[TOKEN_1]"), claudeSender),
+      ).toMatchObject({
+        type: "VG_REHYDRATE_RESULT",
+        payload: { text: "bob@example.com" },
+      });
+    });
+
+    it("replaces only the navigating tab session when its site changes", async () => {
+      const { handler } = createSetup();
+      const navigatingSender = createSender(10);
+      const otherSender = createSender(20);
+
+      await handler.handle(hello(), navigatingSender);
+      await handler.handle(sanitize("alice@example.com"), navigatingSender);
+      await handler.handle(hello(), otherSender);
+      await handler.handle(sanitize("bob@example.com"), otherSender);
+
+      const claudeSender = createSender(10, CLAUDE_URL);
+      await handler.handle(hello(CLAUDE_URL, "claude"), claudeSender);
+
+      expect(
+        await handler.handle(rehydrate("[TOKEN_1]"), claudeSender),
+      ).toMatchObject({
+        type: "VG_REHYDRATE_RESULT",
+        payload: { text: "[TOKEN_1]" },
+      });
+      expect(
+        await handler.handle(rehydrate("[TOKEN_1]"), otherSender),
+      ).toMatchObject({
+        type: "VG_REHYDRATE_RESULT",
+        payload: { text: "bob@example.com" },
+      });
+    });
+
     it("rejects a session when the tab changes to another supported site", async () => {
       const { handler } = createSetup();
 
